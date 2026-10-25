@@ -1,0 +1,22 @@
+# Coupe de la Conjugaison ⚽
+
+Jeu de conjugaison sur le thème du foot pour un élève de 6e primaire.
+Application web installable (PWA) qui fonctionne hors ligne.
+
+- 30 matchs en 4 divisions : présent, imparfait, futur simple, passé composé, impératif, conditionnel présent, passé simple (3e personne)
+- Questions de rappel régulières (erreurs passées et temps les plus faibles)
+- Carnet tactique (règles), indices, corrections expliquées avec tableau de conjugaison
+- Mini-jeux après chaque victoire : tirs au but, jongles, slalom
+- Carnet du coach pour les parents (onglet Stats)
+
+La progression est enregistrée sur l'appareil (localStorage).
+
+## Installer sur le smartphone
+
+1. Ouvrir l'adresse GitHub Pages dans Chrome (Android) ou Safari (iPhone).
+2. Android : menu ⋮ → « Installer l'application ». iPhone : bouton Partager → « Sur l'écran d'accueil ».
+3. Lancer l'appli une première fois avec internet : ensuite elle marche hors ligne.
+
+## Mettre à jour
+
+Après une modification, incrémenter `VERSION` dans `sw.js` pour que les téléphones récupèrent la nouvelle version.
