@@ -1,5 +1,5 @@
 // Coupe de la Conjugaison — service worker (hors ligne)
-const VERSION = "v1";
+const VERSION = "v2";
 const CORE = `core-${VERSION}`;
 const FONTS = "fonts-v1";
 const ASSETS = [
@@ -34,7 +34,7 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(
       caches.open(FONTS).then(async (c) => {
         const hit = await c.match(req);
-        const net = fetch(req).then((res) => { c.put(req, res.clone()); return res; }).catch(() => hit);
+        const net = fetch(req).then((res) => { if (res.ok || res.type === "opaque") c.put(req, res.clone()); return res; }).catch(() => hit);
         return hit || net;
       })
     );
@@ -47,7 +47,11 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req)
-        .then((res) => { const copy = res.clone(); caches.open(CORE).then((c) => c.put("./index.html", copy)); return res; })
+        .then((res) => {
+          // Si le site n'est plus publié (404…), on garde la version enregistrée
+          if (!res.ok) return caches.match("./index.html").then((hit) => hit || res);
+          const copy = res.clone(); caches.open(CORE).then((c) => c.put("./index.html", copy)); return res;
+        })
         .catch(() => caches.match("./index.html"))
     );
     return;
@@ -55,6 +59,7 @@ self.addEventListener("fetch", (e) => {
 
   // Autres fichiers : cache d'abord
   e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-    const copy = res.clone(); caches.open(CORE).then((c) => c.put(req, copy)); return res;
+    if (res.ok) { const copy = res.clone(); caches.open(CORE).then((c) => c.put(req, copy)); }
+    return res;
   })));
 });
