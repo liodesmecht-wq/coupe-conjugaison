@@ -17,6 +17,16 @@ La progression est enregistrée sur l'appareil (localStorage).
 2. Android : menu ⋮ → « Installer l'application ». iPhone : bouton Partager → « Sur l'écran d'accueil ».
 3. Lancer l'appli une première fois avec internet : ensuite elle marche hors ligne.
 
+## Déploiement sur OVH
+
+Chaque modification poussée sur `main` est envoyée automatiquement sur l'hébergement OVH
+(GitHub Action `Déploiement OVH`). Secrets à créer une fois dans Settings → Secrets and variables → Actions :
+
+- `FTP_SERVER` : ex. `ftp.cluster0XX.hosting.ovh.net`
+- `FTP_USERNAME` : identifiant FTP OVH
+- `FTP_PASSWORD` : mot de passe FTP
+- `FTP_DIR` : dossier cible, se terminant par `/`, ex. `www/jeux/conjugaison/`
+
 ## Mettre à jour
 
 Après une modification, incrémenter `VERSION` dans `sw.js` pour que les téléphones récupèrent la nouvelle version.
