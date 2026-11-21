@@ -1,11 +1,13 @@
 // Coupe de la Conjugaison — service worker (hors ligne)
-const VERSION = "v2";
+const VERSION = "v3";
 const CORE = `core-${VERSION}`;
 const FONTS = "fonts-v1";
+const LIBS = "libs-v1";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
+  "./firebase-config.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
@@ -19,7 +21,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CORE && k !== FONTS).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CORE && k !== FONTS && k !== LIBS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -41,7 +43,28 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
+  // Bibliothèque Firebase (versions figées) : cache d'abord
+  if (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/")) {
+    e.respondWith(caches.open(LIBS).then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
+
   if (url.origin !== location.origin) return;
+
+  // Configuration : réseau d'abord, cache si hors ligne
+  if (url.pathname.endsWith("/firebase-config.js")) {
+    e.respondWith(fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CORE).then((c) => c.put(req, copy)); return res; }
+      return caches.match(req).then((hit) => hit || res);
+    }).catch(() => caches.match(req)));
+    return;
+  }
 
   // Page : réseau d'abord (pour recevoir les mises à jour), cache si hors ligne
   if (req.mode === "navigate") {

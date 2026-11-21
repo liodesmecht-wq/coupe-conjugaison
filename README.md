@@ -27,6 +27,15 @@ Chaque modification poussée sur `main` est envoyée automatiquement sur l'hébe
 - `FTP_PASSWORD` : mot de passe FTP
 - `FTP_DIR` : dossier cible, se terminant par `/`, ex. `www/jeux/conjugaison/`
 
+## Compte Google (facultatif)
+
+La progression peut être synchronisée via Firebase (connexion Google, base Firestore, formule gratuite Spark).
+- Coller la configuration du projet dans `firebase-config.js`.
+- Règles de sécurité Firestore : voir `firestore.rules` (chaque joueur ne lit et n'écrit que sa progression).
+- Domaines autorisés (Authentication → Settings) : `liodesmecht-wq.github.io` et le domaine OVH.
+
+Sans compte, tout fonctionne en local. Une sauvegarde manuelle (code à copier/coller) est disponible dans l'onglet Stats.
+
 ## Mettre à jour
 
 Après une modification, incrémenter `VERSION` dans `sw.js` pour que les téléphones récupèrent la nouvelle version.

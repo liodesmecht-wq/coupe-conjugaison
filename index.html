@@ -10,6 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Conjugaison">
+<link rel="preconnect" href="https://www.gstatic.com">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -251,6 +252,7 @@ details summary{cursor:pointer;font-weight:700;font-size:14px;margin-top:6px}
 </div>
 <div id="modal"></div>
 
+<script src="firebase-config.js"></script>
 <script>
 /* ============ utilities ============ */
 const $=s=>document.querySelector(s);
@@ -430,11 +432,11 @@ function verbOK(inf,t){const v=V[inf];if(t==="impe")return !!v.imp&&!v.who;retur
 /* ============ state & storage ============ */
 const KEY="coupe-conjugaison-v1";
 const COLORS=["#2f7cf6","#e53935","#1fa34a","#f2a20c","#8e44ad","#111111"];
-function fresh(){return{v:1,name:"Simon",team:"FC Simon",color:"#e53935",lv:{},unlocked:0,mast:{},tot:{},errs:[],log:[],streak:{last:"",n:0},games:{pen:0,jong:0,drib:0},matches:0,sound:true,hist:[],updatedAt:0}}
+function fresh(){return{v:1,name:"Simon",team:"FC Simon",color:"#e53935",lv:{},unlocked:0,mast:{},tot:{},errs:[],log:[],streak:{last:"",n:0},games:{pen:0,jong:0,drib:0},matches:0,sound:true,hist:[],updatedAt:0,epoch:0}}
 let S=fresh();
 try{const raw=localStorage.getItem(KEY);if(raw)S=Object.assign(fresh(),JSON.parse(raw))}catch(e){}
 
-function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(window.Cloud)Cloud.schedule()}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
 const rating=t=>{const a=S.mast[t]||[];if(a.length<3)return null;const acc=a.reduce((x,y)=>x+y,0)/a.length;return Math.round(35+64*acc*Math.min(1,a.length/10)+ (a.length<10?0:0))};
@@ -722,7 +724,7 @@ function endMatch(){const n=M.qs.length,me=M.me,them=M.them;const win=me>them&&m
   S.hist.unshift({d,t:M.title,s:me+"-"+them,w:win?1:0});S.hist=S.hist.slice(0,30);
   let unlockedNew=false,cupWon=null;
   if(M.mode==="level"){const i=M.idx;const prev=S.lv[i];if(win){S.lv[i]={stars:Math.max(stars,prev?prev.stars:0),best:Math.max(me,prev?prev.best:0)};if(S.unlocked===i){S.unlocked=i+1;unlockedNew=true}if(LEVELS[i].boss)cupWon=DIVS[LEVELS[i].div].cup}}
-  save();
+  save();if(window.Cloud)Cloud.pushNow();
   const mode=M.mode,idx=M.idx;const game=["pen","jong","drib"][(S.matches)%3];M=null;$("#tabs").hidden=true;
   const msgs=win?[`Belle victoire ${me} à ${them} !`,unlockedNew&&idx+1<LEVELS.length?`Tu as débloqué la <b>Journée ${idx+2}</b>.`:"",cupWon?`Tu remportes la <b>${cupWon}</b> !`:""]:[`Défaite ${me} à ${them}. Il faut au moins ${Math.ceil(n*.6)} buts pour gagner.`,`Relis le carnet tactique et retente ta chance : chaque match est différent !`];
   $("#view").innerHTML=`<section class="result">${win?`<svg class="cup" viewBox="0 0 120 120"><path d="M35 18h50v26a25 25 0 01-50 0z" fill="#ffd23f" stroke="#08140e" stroke-width="3"/><path d="M35 26H20v6a15 15 0 0015 15M85 26h15v6a15 15 0 01-15 15" fill="none" stroke="#ffd23f" stroke-width="6"/><rect x="54" y="68" width="12" height="18" fill="#ffd23f" stroke="#08140e" stroke-width="3"/><rect x="38" y="86" width="44" height="14" rx="3" fill="#f2f6ec" stroke="#08140e" stroke-width="3"/></svg>`:""}
@@ -828,6 +830,8 @@ function viewStats(){const acc=t=>{const x=S.tot[t];return x&&x.a?Math.round(100
    ${S.hist.length?`<p class="small" style="margin-top:12px"><b>Derniers matchs :</b> ${S.hist.slice(0,8).map(h=>`${esc(h.t)} ${h.s}${h.w?" ✓":""}`).join(" · ")}</p>`:""}
    <p class="small"><b>Mini-jeux, records :</b> tirs au but ${S.games.pen}/5 · jongles ${S.games.jong} · slalom ${S.games.drib} pts</p></div>
 
+   <h2>Compte et sauvegarde</h2><div class="panel" style="display:grid;gap:12px" id="acct">${accountHTML()}</div>
+
    <h2>Réglages</h2><div class="panel" style="display:grid;gap:14px">
    <div><label for="nm">Prénom du joueur</label><input type="text" id="nm" value="${esc(S.name)}" maxlength="20"></div>
    <div><label for="tmn">Nom de l'équipe</label><input type="text" id="tmn" value="${esc(S.team)}" maxlength="24"></div>
@@ -837,8 +841,83 @@ function viewStats(){const acc=t=>{const x=S.tot[t];return x&&x.a?Math.round(100
   $("#tmn").onchange=e=>{S.team=e.target.value.trim()||"FC Simon";save()};
   $("#cols").onclick=e=>{const b=e.target.closest("button");if(b){S.color=b.dataset.c;save();render()}};
   const rs=$("#rs");if(rs)rs.onclick=()=>{confirmReset=true;viewStats()};
-  const r2=$("#rs2");if(r2)r2.onclick=()=>{const keep={name:S.name,team:S.team,color:S.color,sound:S.sound};S=Object.assign(fresh(),keep);confirmReset=false;save();render()};
-  const r0=$("#rs0");if(r0)r0.onclick=()=>{confirmReset=false;viewStats()}}
+  const r2=$("#rs2");if(r2)r2.onclick=()=>{const keep={name:S.name,team:S.team,color:S.color,sound:S.sound};const ep=(S.epoch||0)+1;S=Object.assign(fresh(),keep,{epoch:ep});confirmReset=false;save();if(window.Cloud)Cloud.pushNow();render()};
+  const r0=$("#rs0");if(r0)r0.onclick=()=>{confirmReset=false;viewStats()};
+  bindAccount()}
+
+/* ============ compte, synchronisation, sauvegarde ============ */
+function mergeState(a,b){ // a = local, b = distant ; on garde le meilleur des deux
+  if(!b)return a; if(!a)return b;
+  if((a.epoch||0)!==(b.epoch||0))return Object.assign(fresh(),(a.epoch||0)>(b.epoch||0)?a:b);
+  const newer=(a.updatedAt||0)>=(b.updatedAt||0)?a:b, older=newer===a?b:a;
+  const m=Object.assign(fresh(),older,newer);
+  m.lv={};new Set([...Object.keys(a.lv||{}),...Object.keys(b.lv||{})]).forEach(k=>{const x=(a.lv||{})[k],y=(b.lv||{})[k];
+    m.lv[k]=!x?y:!y?x:{stars:Math.max(x.stars||0,y.stars||0),best:Math.max(x.best||0,y.best||0)}});
+  m.unlocked=Math.max(a.unlocked||0,b.unlocked||0);
+  m.matches=Math.max(a.matches||0,b.matches||0);
+  m.games={};["pen","jong","drib"].forEach(k=>m.games[k]=Math.max((a.games||{})[k]||0,(b.games||{})[k]||0));
+  m.tot={};new Set([...Object.keys(a.tot||{}),...Object.keys(b.tot||{})]).forEach(t=>{const x=(a.tot||{})[t]||{a:0,c:0},y=(b.tot||{})[t]||{a:0,c:0};m.tot[t]=x.a>=y.a?x:y});
+  m.mast={};new Set([...Object.keys(a.mast||{}),...Object.keys(b.mast||{})]).forEach(t=>{m.mast[t]=((newer.mast||{})[t]&&(newer.mast||{})[t].length)?newer.mast[t]:(older.mast||{})[t]||[]});
+  const errKey=e=>e.inf+"|"+e.t+"|"+e.p;const em=new Map();[...(older.errs||[]),...(newer.errs||[])].forEach(e=>em.set(errKey(e),e));m.errs=[...em.values()].slice(-40);
+  const lk=new Set();m.log=[...(newer.log||[]),...(older.log||[])].filter(e=>{const k=e.d+e.s+e.g;if(lk.has(k))return false;lk.add(k);return true}).sort((x,y)=>(y.d||"").localeCompare(x.d||"")).slice(0,30);
+  const hk=new Set();m.hist=[...(newer.hist||[]),...(older.hist||[])].filter(h=>{const k=h.d+h.t+h.s;if(hk.has(k))return false;hk.add(k);return true}).sort((x,y)=>(y.d||"").localeCompare(x.d||"")).slice(0,30);
+  const sa=a.streak||{},sb=b.streak||{};m.streak=(sa.last||"")>(sb.last||"")?sa:(sb.last||"")>(sa.last||"")?sb:{last:sa.last||"",n:Math.max(sa.n||0,sb.n||0)};
+  m.sound=a.sound; m.updatedAt=Math.max(a.updatedAt||0,b.updatedAt||0); m.epoch=a.epoch||0;
+  return m}
+function applyState(n,why){S=n;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(!M&&!gameStop)render()}
+
+const Cloud=window.Cloud={user:null,ready:false,status:"",last:0,timer:null,db:null,
+  enabled(){return !!window.FIREBASE_CONFIG},
+  async init(){if(!this.enabled())return;
+    try{await loadScripts(["https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js","https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js","https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"])}
+    catch(e){this.status="Hors ligne : synchronisation au prochain lancement avec internet.";refreshAccount();return}
+    try{firebase.initializeApp(window.FIREBASE_CONFIG);this.db=firebase.firestore();this.ready=true;
+      firebase.auth().getRedirectResult().catch(e=>{this.status=authMsg(e);refreshAccount()});
+      firebase.auth().onAuthStateChanged(u=>{this.user=u;if(u)this.pull();else{this.status="";refreshAccount()}});
+      addEventListener("online",()=>this.user&&this.pull());
+    }catch(e){this.status="Connexion indisponible ("+(e.code||e.message)+").";refreshAccount()}},
+  ref(){return this.db.collection("players").doc(this.user.uid)},
+  async pull(){if(!this.user)return;this.status="Synchronisation…";refreshAccount();
+    try{const snap=await this.ref().get();const remote=snap.exists?(snap.data().state||null):null;
+      const merged=mergeState(S,remote);applyState(merged,"pull");await this.push(true);
+    }catch(e){this.status="Pas de connexion : la progression sera envoyée plus tard.";refreshAccount()}},
+  schedule(){if(!this.user)return;clearTimeout(this.timer);this.timer=setTimeout(()=>this.push(),6000)},
+  pushNow(){clearTimeout(this.timer);return this.push(true)},
+  async push(){if(!this.user||!this.db)return;
+    try{await this.ref().set({state:JSON.parse(JSON.stringify(S)),updatedAt:Date.now(),name:S.name});this.last=Date.now();this.status="";refreshAccount()}
+    catch(e){this.status="Pas de connexion : la progression sera envoyée plus tard.";refreshAccount()}},
+  async signIn(){if(!this.ready){this.status="Connexion indisponible pour l'instant. Vérifie internet et relance l'appli.";refreshAccount();return}
+    const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:"select_account"});
+    try{await firebase.auth().signInWithPopup(p)}
+    catch(e){if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment","auth/cancelled-popup-request"].includes(e.code)){try{await firebase.auth().signInWithRedirect(p)}catch(e2){this.status=authMsg(e2);refreshAccount()}}
+      else if(e.code!=="auth/popup-closed-by-user"){this.status=authMsg(e);refreshAccount()}}},
+  async signOut(){await this.pushNow();await firebase.auth().signOut();this.status="Déconnecté. La progression reste sur cet appareil.";refreshAccount()}
+};
+function authMsg(e){if(e&&e.code==="auth/unauthorized-domain")return"Cette adresse n'est pas encore autorisée dans Firebase (Authentication → Settings → Authorized domains).";if(e&&e.code==="auth/network-request-failed")return"Pas de connexion internet.";return"La connexion a échoué ("+((e&&e.code)||"erreur")+")."}
+function loadScripts(urls){return urls.reduce((p,u)=>p.then(()=>new Promise((ok,ko)=>{const s=document.createElement("script");s.src=u;s.onload=ok;s.onerror=ko;document.head.appendChild(s)})),Promise.resolve())}
+
+let showCode=false,importMsg="";
+function accountHTML(){const u=Cloud.user;let h="";
+  if(!Cloud.enabled())h+=`<p class="small" style="margin:0">La synchronisation en ligne n'est pas encore configurée. La progression est enregistrée sur cet appareil.</p>`;
+  else if(u)h+=`<div><b>Connecté</b> : ${esc(u.email||u.displayName||"compte Google")}</div><p class="small" style="margin:0">${Cloud.status?esc(Cloud.status):Cloud.last?"Progression synchronisée à "+new Date(Cloud.last).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"})+".":"Synchronisation…"} Sur un autre appareil, connecte-toi avec le même compte pour retrouver la progression.</p><div><button class="btn ghost" id="lo">Se déconnecter</button></div>`;
+  else h+=`<p style="margin:0">Connecte-toi pour sauvegarder la progression en ligne et la retrouver sur un autre appareil.</p>${Cloud.status?`<p class="small" style="margin:0">${esc(Cloud.status)}</p>`:""}<div><button class="btn" id="li">Se connecter avec Google</button></div>`;
+  h+=`<details ${showCode?"open":""} id="bk"><summary>Sauvegarde manuelle (secours)</summary><p class="small">Copie ce code et garde-le, ou colle ici un code sauvegardé pour récupérer une progression. Elle sera fusionnée avec celle de cet appareil.</p>
+   <textarea id="code" rows="4" style="width:100%;font-family:monospace;font-size:12px;border-radius:10px;border:2px solid #c7d5cb;padding:8px;background:#fff;color:var(--ink)" aria-label="Code de sauvegarde" spellcheck="false"></textarea>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn ghost" id="exp">Afficher mon code</button><button class="btn ghost" id="cpy">Copier</button><button class="btn" id="imp">Importer ce code</button></div>${importMsg?`<p class="small">${esc(importMsg)}</p>`:""}</details>`;
+  return h}
+function refreshAccount(){const el=document.getElementById("acct");if(el){el.innerHTML=accountHTML();bindAccount()}}
+function encodeState(){return btoa(unescape(encodeURIComponent(JSON.stringify(S))))}
+function bindAccount(){const g=id=>document.getElementById(id);
+  if(g("li"))g("li").onclick=()=>Cloud.signIn();
+  if(g("lo"))g("lo").onclick=()=>Cloud.signOut();
+  const bk=g("bk");if(!bk)return;bk.ontoggle=()=>{showCode=bk.open};
+  g("exp").onclick=()=>{g("code").value=encodeState();g("code").select()};
+  g("cpy").onclick=()=>{const c=g("code");if(!c.value)c.value=encodeState();c.select();(navigator.clipboard?navigator.clipboard.writeText(c.value):Promise.reject()).then(()=>{importMsg="Code copié.";refreshAccount()}).catch(()=>{try{document.execCommand("copy");importMsg="Code copié."}catch(e){importMsg="Sélectionne le code et copie-le."}refreshAccount()})};
+  g("imp").onclick=()=>{const v=g("code").value.trim();if(!v){importMsg="Colle d'abord un code.";refreshAccount();return}
+    try{const st=JSON.parse(decodeURIComponent(escape(atob(v))));if(!st||typeof st!=="object"||!("lv" in st))throw 0;
+      applyState(mergeState(S,Object.assign(fresh(),st,{epoch:S.epoch||0})));save();importMsg="Progression importée !";showCode=true;if(Cloud.user)Cloud.pushNow();refreshAccount()}
+    catch(e){importMsg="Ce code n'est pas valide.";refreshAccount()}}}
+Cloud.init();
 
 render();
 </script>
