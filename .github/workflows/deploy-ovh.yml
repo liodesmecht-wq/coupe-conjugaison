@@ -22,6 +22,14 @@ jobs:
       - uses: actions/checkout@v4
         if: env.HAS_FTP == 'true'
 
+      - name: Dossier cible (ajoute le / final si besoin)
+        if: env.HAS_FTP == 'true'
+        env:
+          DIR: ${{ secrets.FTP_DIR }}
+        run: |
+          d="${DIR%/}/"
+          echo "FTP_TARGET=$d" >> "$GITHUB_ENV"
+
       - name: Envoi des fichiers sur OVH
         if: env.HAS_FTP == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -29,7 +37,7 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: ${{ secrets.FTP_DIR }}
+          server-dir: ${{ env.FTP_TARGET }}
           exclude: |
             **/.git*
             **/.git*/**
