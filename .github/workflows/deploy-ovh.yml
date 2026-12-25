@@ -42,40 +42,31 @@ jobs:
           cp icons/apple-touch-icon.png public/apple-touch-icon.png
           cp icons/apple-touch-icon.png public/apple-touch-icon-precomposed.png
 
-      - name: Protection par mot de passe (.htaccess)
+      - name: Protection par mot de passe (page de connexion)
         if: env.HAS_FTP == 'true' && env.HAS_LOCK == 'true'
         env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           APP_USER: ${{ secrets.APP_USER }}
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
         run: |
           set -e
-          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y lftp apache2-utils >/dev/null
-          # 1. Trouver le chemin absolu du dossier sur le serveur OVH (nécessaire pour .htaccess)
-          probe="p$(openssl rand -hex 8).php"
-          echo '<?php echo __DIR__;' > "$probe"
-          lftp -u "$FTP_USERNAME,$FTP_PASSWORD" "ftp://$FTP_SERVER" -e "set ftp:ssl-allow no; mkdir -p -f $FTP_TARGET; put $probe -o ${FTP_TARGET}$probe; bye"
-          abs=$(curl -fsS -u "$APP_USER:$APP_PASSWORD" "${APP_URL}${probe}" || true)
-          lftp -u "$FTP_USERNAME,$FTP_PASSWORD" "ftp://$FTP_SERVER" -e "set ftp:ssl-allow no; rm -f ${FTP_TARGET}$probe; bye"
-          case "$abs" in /*) ;; *) echo "::error::Impossible de trouver le chemin du dossier sur le serveur (réponse : ${abs:0:80})"; exit 1;; esac
-          echo "Dossier sur le serveur trouvé."
-          # 2. Fichier des mots de passe (chiffré) et règles Apache
-          htpasswd -bcB public/.htpasswd "$APP_USER" "$APP_PASSWORD" 2>/dev/null
+          token=$(printf '%s' "$APP_USER:$APP_PASSWORD:coupe-conjugaison" | sha256sum | cut -d' ' -f1)
+          path=$(printf '%s' "$APP_URL" | sed -E 's#^https?://[^/]+##')
+          echo "APP_PATH=$path" >> "$GITHUB_ENV"
+          cp login.php public/
+          printf "<?php\ndefine('CC_TOKEN', '%s');\ndefine('CC_PATH', '%s');\n" "$token" "$path" > public/_auth.php
           cat > public/.htaccess <<HTA
-          AuthType Basic
-          AuthName "Coupe de la Conjugaison"
-          AuthUserFile "$abs/.htpasswd"
-          Require valid-user
-          <FilesMatch "^(apple-touch-icon.*\.png|icon-.*\.png|manifest\.webmanifest|favicon\.ico)$">
-            Require all granted
-          </FilesMatch>
+          RewriteEngine On
+          RewriteCond %{REQUEST_URI} !/login\.php$
+          RewriteCond %{REQUEST_URI} !/(apple-touch-icon[^/]*\.png|icon-[^/]*\.png|manifest\.webmanifest|robots\.txt|favicon\.ico)$
+          RewriteCond %{HTTP_COOKIE} !(^|;\s*)ccauth=$token(;|$)
+          RewriteRule ^ ${path}login.php [R=302,L]
           <Files ".ht*">
             Require all denied
           </Files>
+          <Files "_auth.php">
+            Require all denied
+          </Files>
           HTA
-          sed -i 's/^          //' public/.htaccess
 
       - name: Envoi des fichiers sur OVH
         if: env.HAS_FTP == 'true'
@@ -94,14 +85,14 @@ jobs:
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
         run: |
           sleep 3
-          anon=$(curl -s -o /dev/null -w "%{http_code}" "$APP_URL")
-          auth=$(curl -s -o /dev/null -w "%{http_code}" -u "$APP_USER:$APP_PASSWORD" "$APP_URL")
-          echo "Sans mot de passe : $anon — avec mot de passe : $auth"
-          icon=$(curl -s -o /dev/null -w "%{http_code}" "${APP_URL}icons/apple-touch-icon.png")
-          echo "Icône sans mot de passe : $icon"
-          if [ "$anon" = "401" ] && [ "$auth" = "200" ] && [ "$icon" = "200" ]; then exit 0; fi
-          echo "--- Diagnostic ---"
-          for u in "$APP_URL" "${APP_URL}?nocache=$RANDOM" "${APP_URL}.htaccess" "${APP_URL}robots.txt"; do
-            echo "== $u"; curl -sI "$u" | grep -viE '^(set-cookie|date):' | head -15
-          done
-          echo "::error::La protection ne répond pas comme prévu"; exit 1
+          code() { curl -s -o /dev/null -w "%{http_code}" "$@"; }
+          anon=$(code "$APP_URL")
+          login=$(code "${APP_URL}login.php")
+          icon=$(code "${APP_URL}icons/apple-touch-icon.png")
+          jar=$(mktemp)
+          post=$(code -c "$jar" --data-urlencode "u=$APP_USER" --data-urlencode "p=$APP_PASSWORD" "${APP_URL}login.php")
+          auth=$(code -b "$jar" "$APP_URL")
+          bad=$(code --data-urlencode "u=x" --data-urlencode "p=y" "${APP_URL}login.php")
+          echo "Sans connexion : $anon (302 attendu) · page de connexion : $login · icône : $icon · connexion : $post (303) · jeu après connexion : $auth · mauvais mot de passe : $bad"
+          [ "$anon" = "302" ] && [ "$login" = "200" ] && [ "$icon" = "200" ] && [ "$post" = "303" ] && [ "$auth" = "200" ] && [ "$bad" = "200" ] \
+            || { echo "::error::La protection ne répond pas comme prévu"; exit 1; }

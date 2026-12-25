@@ -1,5 +1,5 @@
 // Coupe de la Conjugaison — service worker (hors ligne)
-const VERSION = "v5";
+const VERSION = "v6";
 const CORE = `core-${VERSION}`;
 const FONTS = "fonts-v1";
 const LIBS = "libs-v1";
@@ -72,6 +72,8 @@ self.addEventListener("fetch", (e) => {
       fetch(req)
         .then((res) => {
           // Si le site n'est plus publié (404…), on garde la version enregistrée
+          // Page de connexion (redirection) : l'afficher, sans la garder comme page du jeu
+          if (res.redirected) return res;
           if (!res.ok) return caches.match("./index.html").then((hit) => hit || res);
           const copy = res.clone(); caches.open(CORE).then((c) => c.put("./index.html", copy)); return res;
         })
