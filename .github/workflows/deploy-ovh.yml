@@ -9,11 +9,15 @@ concurrency:
   group: deploy-ovh
   cancel-in-progress: false
 
+env:
+  APP_URL: https://celineetlionel.be/jeux/coupe-conjugaison/
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
       HAS_FTP: ${{ secrets.FTP_SERVER != '' }}
+      HAS_LOCK: ${{ secrets.APP_USER != '' && secrets.APP_PASSWORD != '' }}
     steps:
       - name: Identifiants FTP manquants
         if: env.HAS_FTP != 'true'
@@ -30,6 +34,44 @@ jobs:
           d="${DIR%/}/"
           echo "FTP_TARGET=$d" >> "$GITHUB_ENV"
 
+      - name: Préparer les fichiers à envoyer
+        if: env.HAS_FTP == 'true'
+        run: |
+          mkdir public
+          cp -r index.html manifest.webmanifest sw.js firebase-config.js robots.txt icons public/
+
+      - name: Protection par mot de passe (.htaccess)
+        if: env.HAS_FTP == 'true' && env.HAS_LOCK == 'true'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          APP_USER: ${{ secrets.APP_USER }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+        run: |
+          set -e
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y lftp apache2-utils >/dev/null
+          # 1. Trouver le chemin absolu du dossier sur le serveur OVH (nécessaire pour .htaccess)
+          probe="p$(openssl rand -hex 8).php"
+          echo '<?php echo __DIR__;' > "$probe"
+          lftp -u "$FTP_USERNAME,$FTP_PASSWORD" "ftp://$FTP_SERVER" -e "set ftp:ssl-allow no; mkdir -p -f $FTP_TARGET; put $probe -o ${FTP_TARGET}$probe; bye"
+          abs=$(curl -fsS -u "$APP_USER:$APP_PASSWORD" "${APP_URL}${probe}" || true)
+          lftp -u "$FTP_USERNAME,$FTP_PASSWORD" "ftp://$FTP_SERVER" -e "set ftp:ssl-allow no; rm -f ${FTP_TARGET}$probe; bye"
+          case "$abs" in /*) ;; *) echo "::error::Impossible de trouver le chemin du dossier sur le serveur (réponse : ${abs:0:80})"; exit 1;; esac
+          echo "Dossier sur le serveur trouvé."
+          # 2. Fichier des mots de passe (chiffré) et règles Apache
+          htpasswd -bcB public/.htpasswd "$APP_USER" "$APP_PASSWORD" 2>/dev/null
+          cat > public/.htaccess <<HTA
+          AuthType Basic
+          AuthName "Coupe de la Conjugaison"
+          AuthUserFile "$abs/.htpasswd"
+          Require valid-user
+          <Files ".ht*">
+            Require all denied
+          </Files>
+          HTA
+          sed -i 's/^          //' public/.htaccess
+
       - name: Envoi des fichiers sur OVH
         if: env.HAS_FTP == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -38,9 +80,16 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           server-dir: ${{ env.FTP_TARGET }}
-          exclude: |
-            **/.git*
-            **/.git*/**
-            .github/**
-            README.md
-            firestore.rules
+          local-dir: ./public/
+
+      - name: Vérification
+        if: env.HAS_FTP == 'true' && env.HAS_LOCK == 'true'
+        env:
+          APP_USER: ${{ secrets.APP_USER }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+        run: |
+          sleep 3
+          anon=$(curl -s -o /dev/null -w "%{http_code}" "$APP_URL")
+          auth=$(curl -s -o /dev/null -w "%{http_code}" -u "$APP_USER:$APP_PASSWORD" "$APP_URL")
+          echo "Sans mot de passe : $anon — avec mot de passe : $auth"
+          [ "$anon" = "401" ] && [ "$auth" = "200" ] || { echo "::error::La protection ne répond pas comme prévu"; exit 1; }

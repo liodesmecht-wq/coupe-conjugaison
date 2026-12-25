@@ -1,5 +1,5 @@
 // Coupe de la Conjugaison — service worker (hors ligne)
-const VERSION = "v3";
+const VERSION = "v4";
 const CORE = `core-${VERSION}`;
 const FONTS = "fonts-v1";
 const LIBS = "libs-v1";
