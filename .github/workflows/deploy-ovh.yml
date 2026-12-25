@@ -92,4 +92,9 @@ jobs:
           anon=$(curl -s -o /dev/null -w "%{http_code}" "$APP_URL")
           auth=$(curl -s -o /dev/null -w "%{http_code}" -u "$APP_USER:$APP_PASSWORD" "$APP_URL")
           echo "Sans mot de passe : $anon — avec mot de passe : $auth"
-          [ "$anon" = "401" ] && [ "$auth" = "200" ] || { echo "::error::La protection ne répond pas comme prévu"; exit 1; }
+          if [ "$anon" = "401" ] && [ "$auth" = "200" ]; then exit 0; fi
+          echo "--- Diagnostic ---"
+          for u in "$APP_URL" "${APP_URL}?nocache=$RANDOM" "${APP_URL}.htaccess" "${APP_URL}robots.txt"; do
+            echo "== $u"; curl -sI "$u" | grep -viE '^(set-cookie|date):' | head -15
+          done
+          echo "::error::La protection ne répond pas comme prévu"; exit 1
